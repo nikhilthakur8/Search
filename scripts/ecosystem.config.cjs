@@ -6,6 +6,7 @@ module.exports = {
 		{ ...common, name: "producer-old-profiles", script: "producers/oldProfiles.js" },
 		{ ...common, name: "producer-question-comments", script: "producers/questionComments.js" },
 		{ ...common, name: "producer-solution-comments", script: "producers/solutionComments.js" },
+		{ ...common, name: "producer-discuss", script: "producers/discuss.js" },
 		{ ...common, name: "worker", script: "workers/worker.js", exec_mode: "fork", instances: 5 },
 	],
 };

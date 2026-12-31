@@ -91,6 +91,16 @@ export const countPeople = async () => {
 	return count;
 };
 
+export const countLastMinute = async () => {
+	const [counts] = await runQuery<{ updatedLastMinute: number; newLastMinute: number }>(
+		`select count(*) "updatedLastMinute",
+			count(case when created_at > sys_extract_utc(systimestamp) - interval '1' minute then 1 end) "newLastMinute"
+		from people
+		where updated_at > sys_extract_utc(systimestamp) - interval '1' minute`
+	);
+	return counts;
+};
+
 export const getPerson = async (id: string) => {
 	const [person] = await runQuery<StoredProfile & { websitesJson?: string }>(
 		`select ${LIST_COLUMNS},

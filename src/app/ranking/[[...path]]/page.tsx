@@ -22,12 +22,13 @@ export const generateMetadata = async ({ params }: PageProps): Promise<Metadata>
 	const { country } = await loadRanking(params);
 	if (!country)
 		return {
-			title: "LeetCode Ranking · Search LeetCode Users",
-			description: "The top LeetCode users in rank order.",
+			title: "LeetCode Global Ranking: Top Users | NextLeet Search",
+			description:
+				"See the top LeetCode users in the world in rank order, with their country and profile. Pick a country to see its own ranking.",
 		};
 	return {
-		title: `Top LeetCode users in ${country.name}`,
-		description: `The best ranked LeetCode users from ${country.name}, in rank order.`,
+		title: `Top LeetCode Users in ${country.name} | NextLeet Search`,
+		description: `See the best ranked LeetCode users from ${country.name}, with their global rank and profile links. Find where you stand in your country.`,
 	};
 };
 

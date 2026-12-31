@@ -4,9 +4,18 @@ import { Footer } from "@/components/search/Footer";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
+const TITLE = "LeetCode User Search: Find Anyone by Name or Username";
+const DESCRIPTION =
+	"Search over 2 million LeetCode users by real name or username. See their global rank, country, company and profile links. Free, by NextLeet.";
+
 export const metadata: Metadata = {
-	title: "Search LeetCode Users",
-	description: "Search LeetCode users by username or real name.",
+	metadataBase: new URL("https://search.nextleet.com"),
+	title: TITLE,
+	description: DESCRIPTION,
+	applicationName: "NextLeet Search",
+	alternates: { canonical: "./" },
+	openGraph: { siteName: "NextLeet Search", type: "website", url: "./" },
+	twitter: { card: "summary" },
 };
 
 export const viewport: Viewport = { themeColor: "#000000" };

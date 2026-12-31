@@ -1,92 +1,64 @@
 "use client";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import axios from "axios";
-import { Loader2, Plus } from "lucide-react";
-import React, { useEffect } from "react";
-import { toast } from "sonner";
 
-function Page() {
-	useEffect(() => {
-		document.title = "Add User - LeetCode Search";
-	}, []);
-	const [username, setUsername] = React.useState("");
-	const [loading, setLoading] = React.useState(false);
-	const inputRef = React.useRef<HTMLInputElement>(null);
-	useEffect(() => {
-		inputRef.current?.focus();
-		const handleKeyDown = (e: KeyboardEvent) => {
-			if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-				e.preventDefault();
-				inputRef.current?.focus();
-			}
-		};
-		window.addEventListener("keydown", handleKeyDown);
-		return () => {
-			window.removeEventListener("keydown", handleKeyDown);
-		};
-	}, []);
-	async function handleAddUser(e: React.FormEvent) {
-		e.preventDefault();
-		if (!username) {
-			toast.error("Please enter a username");
-			return;
-		}
-		setLoading(true);
+import { useState } from "react";
+import axios from "axios";
+import { toast } from "sonner";
+import { HomeLink } from "@/components/search/HomeLink";
+import { UserTable } from "@/components/search/UserTable";
+import { VanishInput } from "@/components/ui/vanish-input";
+import type { User } from "@/lib/users";
+
+const PLACEHOLDERS = ["LeetCode username"];
+
+export default function AddPage() {
+	const [added, setAdded] = useState<User[]>([]);
+	const [isAdding, setIsAdding] = useState(false);
+
+	const addUser = async (username: string) => {
+		setIsAdding(true);
 		try {
-			await axios.post("/api/add-me", { username });
-			toast.success(`User ${username} added successfully`);
-			setUsername("");
-		} catch (error: unknown) {
-			if (axios.isAxiosError(error)) {
-				toast.error(
-					`Error: ${error.response?.data.error || error.message}`
-				);
-			} else {
-				toast.error(`Error: ${(error as Error).message}`);
-			}
+			const { data } = await axios.post("/api/add-me", { username });
+			setAdded((current) => [
+				data.profile,
+				...current.filter((user) => user.username !== data.profile.username),
+			]);
+			toast.success(`${data.profile.username} is added`);
+		} catch (error) {
+			const isMissing = axios.isAxiosError(error) && error.response?.status === 404;
+			toast.error(
+				isMissing
+					? `LeetCode has no user called ${username}`
+					: `${username} wasn’t added. Try again.`
+			);
 		} finally {
-			setLoading(false);
+			setIsAdding(false);
 		}
-	}
+	};
+
 	return (
-		<form
-			onSubmit={handleAddUser}
-			className="min-h-screen flex items-center space-x-5 justify-center max-w-md mx-auto"
-		>
-			<div className="relative flex-1">
-				<Input
-					value={username}
-					ref={inputRef}
-					onChange={(e) => setUsername(e.target.value)}
-					spellCheck={false}
-					placeholder="Enter Username Only"
-					className="pr-12 placeholder:text-sm text-sm md:text-base md:placeholder:text-base"
-					disabled={loading}
-				/>
-				<div className="absolute right-2 top-1/2 -translate-y-1/2 flex space-x-1 text-xs">
-					<kbd className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
-						⌘
-					</kbd>
-					<kbd className="rounded bg-muted px-1 py-0.5 font-mono text-xs">
-						K
-					</kbd>
+		<section className="mx-auto w-full max-w-3xl flex-1 px-4 pb-16 pt-6">
+			<HomeLink />
+			<h1 className="mt-10 text-center text-3xl font-bold tracking-tight md:text-4xl">
+				Add yourself to search
+			</h1>
+			<p className="mb-8 mt-4 text-center text-base text-neutral-400 md:text-lg">
+				Already here? Adding again updates your details.
+			</p>
+			<VanishInput
+				placeholders={PLACEHOLDERS}
+				label="LeetCode username"
+				buttonLabel="Add"
+				disabled={isAdding}
+				onSubmit={addUser}
+			/>
+			<p role="status" className="mt-4 h-5 text-center text-sm text-neutral-400">
+				{isAdding && "Getting the profile from LeetCode"}
+			</p>
+			{added.length > 0 && (
+				<div className="mt-6">
+					<UserTable users={added} />
 				</div>
-			</div>
-			<Button disabled={loading}>
-				{loading ? (
-					<>
-						<Loader2 className="animate-spin" /> Adding
-					</>
-				) : (
-					<>
-						<Plus />
-						Add
-					</>
-				)}
-			</Button>
-		</form>
+			)}
+		</section>
 	);
 }
-
-export default Page;

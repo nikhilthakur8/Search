@@ -1,10 +1,6 @@
 import axios from "axios";
-import {
-	toDocumentId,
-	writeIndex,
-	searchIndex,
-	type LeetcodeUserDoc,
-} from "@/utils/meili";
+import { getPerson, savePerson } from "./people";
+import type { Profile } from "./users";
 
 const PROFILE_QUERY = `
     query userPublicProfile($username: String!) {
@@ -43,37 +39,15 @@ export async function fetchLeetcodeProfile(username: string) {
 		twitterUrl: matchedUser.twitterUrl,
 		linkedinUrl: matchedUser.linkedinUrl,
 		...matchedUser.profile,
-	} as Omit<LeetcodeUserDoc, "id">;
+	} as Profile;
 }
 
-export async function getIndexedUser(
-	username: string
-): Promise<LeetcodeUserDoc | null> {
-	try {
-		return await searchIndex().getDocument<LeetcodeUserDoc>(
-			toDocumentId(username)
-		);
-	} catch {
-		return null;
-	}
-}
+const toId = (username: string) => username.replace(/[^a-zA-Z0-9-_]/g, "_");
 
-export async function upsertIndexedUser(profile: Omit<LeetcodeUserDoc, "id">) {
-	const now = new Date().toISOString();
-	const existing = await getIndexedUser(profile.username);
+export const getIndexedUser = (username: string) => getPerson(toId(username));
 
-	const document: LeetcodeUserDoc = {
-		...profile,
-		id: toDocumentId(profile.username),
-		hasRanking: typeof profile.ranking === "number" && profile.ranking > 0,
-		createdAt: existing?.createdAt ?? now,
-		createdAtTs: existing?.createdAtTs ?? Date.now(),
-		updatedAt: now,
-	};
-
-	await writeIndex().addDocuments([document]);
-	return document;
-}
+export const upsertIndexedUser = (profile: Profile) =>
+	savePerson(toId(profile.username), profile);
 
 export const isStale = (updatedAt?: string) =>
 	!updatedAt ||

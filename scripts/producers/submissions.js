@@ -10,7 +10,6 @@ const TOKEN_FILE = `${homedir()}/leetcode-token.txt`;
 const BATCH_SIZE = 100;
 const JUMP = 1_000;
 const ONE_YEAR = 260_000_000;
-const PAUSE = 2_000;
 const LOGIN_WAIT = 60_000;
 const FIRST_WAIT = 30_000;
 const LONGEST_WAIT = 30 * 60_000;
@@ -86,7 +85,6 @@ while (true) {
 	if (position.next <= position.end) position = await startRound();
 	const numbers = Array.from({ length: BATCH_SIZE }, (_, index) => position.next - index * JUMP);
 	const usernames = await readSubmissions(numbers);
-	await sleep(PAUSE);
 	if (usernames.length === 0) await waitForLogin();
 
 	await pushSlowly({ producer: PRODUCER, type: "username", values: [...new Set(usernames)] });

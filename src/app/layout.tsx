@@ -4,7 +4,7 @@ import { Footer } from "@/components/search/Footer";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
-const TITLE = "LeetCode User Search: Find Anyone by Name or Username";
+const TITLE = "LeetCode Profile Search: Find Users by Name or Username";
 const DESCRIPTION =
 	"Search over 2 million LeetCode users by real name or username. See their global rank, country, company and profile links. Free, by NextLeet.";
 

@@ -24,12 +24,12 @@ const toNextPages = ({ allNum, users, ...item }) =>
 		? []
 		: Array.from({ length: Math.ceil(allNum / PAGE_SIZE) - 1 }, (_, index) => ({
 				size: PAGE_SIZE,
-				part: toPart({ ...item, page: index + 2 }),
+				part: toPart({ ...item, page: index + 1 }),
 			}));
 
 const getConnections = async (usernames) => {
 	const items = usernames.flatMap((username) => LISTS.map((list) => ({ list, username })));
-	const answers = await askSlowly(items.map((item) => toPart({ ...item, page: 1 })));
+	const answers = await askSlowly(items.map((item) => toPart({ ...item, page: 0 })));
 	const firstPages = items.map((item, index) => ({
 		...item,
 		allNum: answers[index]?.allNum ?? 0,

@@ -8,8 +8,7 @@ const PRODUCER = "submissions";
 const POSITION_KEY = "leetsearch:checkpoint:submissions";
 const TOKEN_FILE = `${homedir()}/leetcode-token.txt`;
 const BATCH_SIZE = 100;
-const JUMP = 1_000;
-const ONE_YEAR = 260_000_000;
+const CAUGHT_UP_WAIT = 10_000;
 const LOGIN_WAIT = 60_000;
 const FIRST_WAIT = 30_000;
 const LONGEST_WAIT = 30 * 60_000;
@@ -58,7 +57,7 @@ const readSubmissions = async (numbers) => {
 	for (let wait = FIRST_WAIT; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
 		try {
 			const { data } = await send(`query { ${parts.join("\n")} }`, {}, await getCookie());
-			return Object.values(data).map((item) => item?.user?.username).filter(Boolean);
+			return numbers.map((_, index) => data[`s${index}`]?.user?.username);
 		} catch (error) {
 			log(error.message, "| trying again in", wait / 1000, "s");
 			await sleep(wait);
@@ -66,40 +65,38 @@ const readSubmissions = async (numbers) => {
 	}
 };
 
-const savePosition = (position) => redis.set(POSITION_KEY, JSON.stringify(position));
-
-const startRound = async () => {
-	const start = await getCurrentNumber();
-	log("current submission number", start);
-	return { next: start, end: start - ONE_YEAR };
+const getNextNumber = async (next, usernames) => {
+	const lastFound = usernames.findLastIndex(Boolean);
+	if (lastFound >= 0) return next + lastFound + 1;
+	await waitForLogin();
+	const isGap = (await getCurrentNumber()) >= next + BATCH_SIZE;
+	return isGap ? next + BATCH_SIZE : next;
 };
 
 await waitForLogin();
-let position = JSON.parse(await redis.get(POSITION_KEY)) ?? (await startRound());
+let next = Number(await redis.get(POSITION_KEY)) || (await getCurrentNumber());
 let batches = 0;
 let found = 0;
 const people = new Set();
-log("starting from submission", position.next);
+log("starting from submission", next);
 
 while (true) {
-	if (position.next <= position.end) position = await startRound();
-	const numbers = Array.from({ length: BATCH_SIZE }, (_, index) => position.next - index * JUMP);
-	const usernames = await readSubmissions(numbers);
-	if (usernames.length === 0) await waitForLogin();
+	const start = next;
+	const numbers = Array.from({ length: BATCH_SIZE }, (_, index) => start + index);
+	const results = await readSubmissions(numbers);
+	const usernames = results.filter(Boolean);
+	next = await getNextNumber(start, results);
 
 	await pushSlowly({ producer: PRODUCER, type: "username", values: [...new Set(usernames)] });
-	position = { ...position, next: position.next - BATCH_SIZE * JUMP };
-	await savePosition(position);
+	await redis.set(POSITION_KEY, next);
 
 	batches += 1;
 	found += usernames.length;
 	usernames.forEach((username) => people.add(username));
 	if (batches % LOG_EVERY === 0) {
-		log(
-			`now at ${position.next} | opened ${LOG_EVERY * BATCH_SIZE}`,
-			`| found ${found} | different people ${people.size}`
-		);
+		log(`now at ${next} | found ${found} | different people ${people.size}`);
 		found = 0;
 		people.clear();
 	}
+	if (next < start + BATCH_SIZE) await sleep(CAUGHT_UP_WAIT);
 }

@@ -38,7 +38,7 @@ const SAVE = `merge into people p using (select :id id from dual) incoming on (p
 	)`;
 const SAVE_SEARCH_TEXT = `update people set search_text = :searchText
 	where id = :id and (search_text is null or search_text <> :searchText)`;
-const MARK_MISSING = `update people set missing_at = sys_extract_utc(systimestamp) where id = :id`;
+const MARK_MISSING = `update people set missing_at = sys_extract_utc(systimestamp), ranking = null where id = :id`;
 
 const text = (limit) => ({
 	type: oracledb.STRING,

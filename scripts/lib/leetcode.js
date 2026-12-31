@@ -6,10 +6,14 @@ const LONGEST_WAIT = 30 * 60_000;
 const TIMEOUT = 30_000;
 const BLOCKED = [403, 429];
 
-const send = async (query, variables) => {
+export const send = async (query, variables, cookie) => {
 	const response = await fetch("https://leetcode.com/graphql", {
 		method: "POST",
-		headers: { "content-type": "application/json", referer: "https://leetcode.com" },
+		headers: {
+			"content-type": "application/json",
+			referer: "https://leetcode.com",
+			...(cookie && { cookie }),
+		},
 		body: JSON.stringify({ query, variables }),
 		signal: AbortSignal.timeout(TIMEOUT),
 	});
@@ -20,11 +24,11 @@ const send = async (query, variables) => {
 	return body;
 };
 
-export const askLeetCode = async (query, variables) => {
+export const askLeetCode = async (query, variables, cookie) => {
 	for (let wait = FIRST_WAIT; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
 		await waitForPause();
 		try {
-			return await send(query, variables);
+			return await send(query, variables, cookie);
 		} catch (error) {
 			log(error.message, "| trying again in", wait / 1000, "s");
 			if (BLOCKED.includes(error.status)) await pauseEveryone(wait);

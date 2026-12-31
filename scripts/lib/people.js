@@ -14,6 +14,13 @@ const FIND_FRESH = `select id from people
 	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))
 	and greatest(nvl(updated_at, date '2000-01-01'), nvl(missing_at, date '2000-01-01'))
 		> sys_extract_utc(systimestamp) - ${FRESH_DAYS}`;
+const FIND_KNOWN = `select id from people
+	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))`;
+const FIND_TOP = `select username, ranking from people
+	where ranking > :after and ranking <= :last and missing_at is null
+	order by ranking
+	fetch first :count rows with ties`;
+const KNOWN_BATCH = 200;
 const TIME_FORMAT = "'YYYY-MM-DD HH24:MI:SS.FF6'";
 const FIND_OLD = `select /*+ index(people people_updated) */ username, to_char(updated_at, ${TIME_FORMAT}) from people
 	where updated_at > to_timestamp(:after, ${TIME_FORMAT})
@@ -89,6 +96,23 @@ export const removeFresh = (usernames) =>
 		const { rows } = await connection.execute(FIND_FRESH, { ids });
 		const fresh = new Set(rows.map(([id]) => id));
 		return usernames.filter((username) => !fresh.has(toId(username)));
+	});
+
+export const removeKnown = (usernames) =>
+	withConnection(async (connection) => {
+		const known = new Set();
+		for (let start = 0; start < usernames.length; start += KNOWN_BATCH) {
+			const ids = JSON.stringify(usernames.slice(start, start + KNOWN_BATCH).map(toId));
+			const { rows } = await connection.execute(FIND_KNOWN, { ids }, { maxRows: 0 });
+			rows.forEach(([id]) => known.add(id));
+		}
+		return usernames.filter((username) => !known.has(toId(username)));
+	});
+
+export const getTopPeople = (after, last, count) =>
+	withConnection(async (connection) => {
+		const { rows } = await connection.execute(FIND_TOP, { after, last, count }, { maxRows: 0 });
+		return rows.map(([username, ranking]) => ({ username, ranking }));
 	});
 
 export const getOldPeople = (after, count) =>

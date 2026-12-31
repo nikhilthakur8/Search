@@ -7,8 +7,9 @@ import { pushSlowly, redis } from "../lib/queue.js";
 const PRODUCER = "submissions";
 const POSITION_KEY = "leetsearch:checkpoint:submissions";
 const TOKEN_FILE = `${homedir()}/leetcode-token.txt`;
-const BATCH_SIZE = 100;
-const CAUGHT_UP_WAIT = 10_000;
+const MOST_PER_MINUTE = 60;
+const MINUTE = 60_000;
+const EMPTY_TRIES = 3;
 const LOGIN_WAIT = 60_000;
 const FIRST_WAIT = 30_000;
 const LONGEST_WAIT = 30 * 60_000;
@@ -44,7 +45,7 @@ const getCurrentNumber = async () => {
 		.map(({ node }) => node.author?.userName)
 		.filter(Boolean);
 	const recent = [...new Set(writers)]
-		.slice(0, BATCH_SIZE)
+		.slice(0, MOST_PER_MINUTE)
 		.map((name, i) => `u${i}: recentAcSubmissionList(username: ${JSON.stringify(name)}, limit: 1) { id }`);
 	const { data: lists } = await askLeetCode(`query { ${recent.join("\n")} }`);
 	return Math.max(...Object.values(lists).flatMap((list) => list ?? []).map(({ id }) => Number(id)));
@@ -68,12 +69,20 @@ const readSubmissions = async (numbers) => {
 	}
 };
 
+let emptyTries = 0;
+
 const getNextNumber = async (next, usernames) => {
 	const lastFound = usernames.findLastIndex(Boolean);
-	if (lastFound >= 0) return next + lastFound + 1;
+	if (lastFound >= 0) {
+		emptyTries = 0;
+		return next + lastFound + 1;
+	}
 	await waitForLogin();
-	const isGap = (await getCurrentNumber()) >= next + BATCH_SIZE;
-	return isGap ? next + BATCH_SIZE : next;
+	emptyTries += 1;
+	if (emptyTries < EMPTY_TRIES) return next;
+	emptyTries = 0;
+	const isGap = (await getCurrentNumber()) >= next + MOST_PER_MINUTE;
+	return isGap ? next + MOST_PER_MINUTE : next;
 };
 
 await waitForLogin();
@@ -85,7 +94,7 @@ log("starting from submission", next);
 
 while (true) {
 	const start = next;
-	const numbers = Array.from({ length: BATCH_SIZE }, (_, index) => start + index);
+	const numbers = Array.from({ length: MOST_PER_MINUTE }, (_, index) => start + index);
 	const results = await readSubmissions(numbers);
 	const usernames = results.filter(Boolean);
 	next = await getNextNumber(start, results);
@@ -101,5 +110,5 @@ while (true) {
 		found = 0;
 		people.clear();
 	}
-	if (next < start + BATCH_SIZE) await sleep(CAUGHT_UP_WAIT);
+	await sleep(MINUTE);
 }

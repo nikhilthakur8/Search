@@ -56,7 +56,10 @@ const readSubmissions = async (numbers) => {
 	);
 	for (let wait = FIRST_WAIT; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
 		try {
-			const { data } = await send(`query { ${parts.join("\n")} }`, {}, await getCookie());
+			const started = Date.now();
+			const { data, errors = [] } = await send(`query { ${parts.join("\n")} }`, {}, await getCookie());
+			if (errors.length > 0)
+				log(`${errors.length} not answered in ${Date.now() - started} ms:`, errors[0].message?.slice(0, 150));
 			return numbers.map((_, index) => data[`s${index}`]?.user?.username);
 		} catch (error) {
 			log(error.message, "| trying again in", wait / 1000, "s");

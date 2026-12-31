@@ -27,7 +27,7 @@ const waitForLogin = async () => {
 		const cookie = await getCookie();
 		if (cookie) {
 			const { data } = await askLeetCode("query { userStatus { isSignedIn } }", {}, cookie);
-			if (data.userStatus?.isSignedIn) return cookie;
+			if (data.userStatus?.isSignedIn) return;
 		}
 		log("no working login in", TOKEN_FILE, "| checking again in 1 minute");
 		await sleep(LOGIN_WAIT);
@@ -52,13 +52,13 @@ const getCurrentNumber = async () => {
 	return Math.max(...Object.values(lists).flatMap((list) => list ?? []).map(({ id }) => Number(id)));
 };
 
-const readSubmissions = async (numbers, cookie) => {
+const readSubmissions = async (numbers) => {
 	const parts = numbers.map(
 		(number, index) => `s${index}: submissionDetails(submissionId: ${number}) { user { username } }`
 	);
 	for (let wait = FIRST_WAIT; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
 		try {
-			const { data } = await send(`query { ${parts.join("\n")} }`, {}, cookie);
+			const { data } = await send(`query { ${parts.join("\n")} }`, {}, await getCookie());
 			return Object.values(data).map((item) => item?.user?.username).filter(Boolean);
 		} catch (error) {
 			log(error.message, "| trying again in", wait / 1000, "s");
@@ -75,7 +75,7 @@ const startRound = async () => {
 	return { next: start, end: start - ONE_YEAR };
 };
 
-let cookie = await waitForLogin();
+await waitForLogin();
 let position = JSON.parse(await redis.get(POSITION_KEY)) ?? (await startRound());
 let batches = 0;
 let found = 0;
@@ -85,11 +85,9 @@ log("starting from submission", position.next);
 while (true) {
 	if (position.next <= position.end) position = await startRound();
 	const numbers = Array.from({ length: BATCH_SIZE }, (_, index) => position.next - index * JUMP);
-	const usernames = await readSubmissions(numbers, cookie);
+	const usernames = await readSubmissions(numbers);
 	await sleep(PAUSE);
-	if (usernames.length === 0) {
-		cookie = await waitForLogin();
-	}
+	if (usernames.length === 0) await waitForLogin();
 
 	await pushSlowly({ producer: PRODUCER, type: "username", values: [...new Set(usernames)] });
 	position = { ...position, next: position.next - BATCH_SIZE * JUMP };

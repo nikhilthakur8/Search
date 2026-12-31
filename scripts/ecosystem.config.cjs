@@ -4,6 +4,8 @@ module.exports = {
 	apps: [
 		{ ...common, name: "producer-contests", script: "producers/contests.js" },
 		{ ...common, name: "producer-old-profiles", script: "producers/oldProfiles.js" },
+		{ ...common, name: "producer-question-comments", script: "producers/questionComments.js" },
+		{ ...common, name: "producer-solution-comments", script: "producers/solutionComments.js" },
 		{ ...common, name: "worker", script: "workers/worker.js", exec_mode: "fork", instances: 5 },
 	],
 };

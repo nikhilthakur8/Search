@@ -7,6 +7,8 @@ const GROUP = "workers";
 const PAUSE_KEY = `${PREFIX}:leetcode-pause`;
 const MAX_WAITING = 20_000;
 const FULL_QUEUE_WAIT = 5_000;
+const SLOW_LIMIT = 500;
+const SLOW_BATCH = 200;
 const READ_WAIT = 5_000;
 const LOST_JOB_AFTER = 10 * 60_000;
 
@@ -27,6 +29,13 @@ export const pushJobs = async ({ producer, type, values }) => {
 export const waitForSpace = async (limit = MAX_WAITING) => {
 	while ((await redis.xlen(QUEUE)) >= limit) {
 		await sleep(FULL_QUEUE_WAIT);
+	}
+};
+
+export const pushSlowly = async ({ producer, type, values }) => {
+	for (let start = 0; start < values.length; start += SLOW_BATCH) {
+		await waitForSpace(SLOW_LIMIT);
+		await pushJobs({ producer, type, values: values.slice(start, start + SLOW_BATCH) });
 	}
 };
 

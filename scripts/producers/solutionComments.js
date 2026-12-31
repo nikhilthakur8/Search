@@ -2,13 +2,12 @@ import { getCheckpoint, saveCheckpoint } from "../lib/checkpoint.js";
 import { askSlowly, getCommenters } from "../lib/comments.js";
 import { log } from "../lib/log.js";
 import { getQuestionsAfter } from "../lib/questions.js";
-import { pushJobs, waitForSpace } from "../lib/queue.js";
+import { pushSlowly } from "../lib/queue.js";
 import { saveRoundStart, waitForNextRound } from "../lib/rounds.js";
 
 const PRODUCER = "solution-comments";
 const PAGE_SIZE = 1_000;
 const MOST_SOLUTIONS = 3_000;
-const QUEUE_LIMIT = 500;
 const ROUND_DAYS = 1;
 
 const getSolutions = async (titleSlug, orderBy) => {
@@ -34,10 +33,8 @@ const getAllSolutions = async (titleSlug) => {
 	return [...new Map([...popular, ...newest].map((node) => [node.topicId, node])).values()];
 };
 
-const push = async (usernames) => {
-	await waitForSpace(QUEUE_LIMIT);
-	await pushJobs({ producer: PRODUCER, type: "username", values: usernames });
-};
+const push = (usernames) =>
+	pushSlowly({ producer: PRODUCER, type: "username", values: usernames });
 
 let last = (await getCheckpoint(PRODUCER)) ?? 0;
 log("starting after question", last);

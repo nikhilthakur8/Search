@@ -2,12 +2,11 @@ import { getCheckpoint, saveCheckpoint } from "../lib/checkpoint.js";
 import { askSlowly, getCommenters } from "../lib/comments.js";
 import { log } from "../lib/log.js";
 import { getQuestionsAfter } from "../lib/questions.js";
-import { pushJobs, waitForSpace } from "../lib/queue.js";
+import { pushSlowly } from "../lib/queue.js";
 import { saveRoundStart, waitForNextRound } from "../lib/rounds.js";
 
 const PRODUCER = "question-comments";
 const QUESTIONS_AT_ONCE = 20;
-const QUEUE_LIMIT = 500;
 const ROUND_DAYS = 1;
 
 const getTopics = async (questions) => {
@@ -35,8 +34,7 @@ while (true) {
 		continue;
 	}
 	const { comments, replies, usernames } = await getCommenters(await getTopics(questions));
-	await waitForSpace(QUEUE_LIMIT);
-	await pushJobs({ producer: PRODUCER, type: "username", values: usernames });
+	await pushSlowly({ producer: PRODUCER, type: "username", values: usernames });
 	const isNewRound = last === 0;
 	last = questions.at(-1).number;
 	await saveCheckpoint(PRODUCER, last);

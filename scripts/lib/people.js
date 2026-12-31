@@ -1,0 +1,98 @@
+import oracledb from "oracledb";
+import { log } from "./log.js";
+
+const TEXT_LIMITS = {
+	username: 200, realName: 400, userAvatar: 1000, countryName: 200, company: 1000,
+	school: 1000, jobTitle: 1000, aboutMe: 16000, githubUrl: 2000, twitterUrl: 2000,
+	linkedinUrl: 2000, websites: 16000, searchText: 700,
+};
+const BYTES_PER_LETTER = 4;
+const LONGEST_TEXT = 32767;
+
+const SAVE = `merge into people p using (select :id id from dual) incoming on (p.id = incoming.id)
+	when matched then update set
+		username = :username, real_name = :realName, user_avatar = :userAvatar, ranking = :ranking,
+		country_name = :countryName, company = :company, school = :school, job_title = :jobTitle,
+		about_me = :aboutMe, github_url = :githubUrl, twitter_url = :twitterUrl,
+		linkedin_url = :linkedinUrl, websites = :websites, missing_at = null,
+		updated_at = sys_extract_utc(systimestamp)
+	when not matched then insert (
+		id, username, real_name, user_avatar, ranking, country_name, company, school, job_title,
+		about_me, github_url, twitter_url, linkedin_url, websites, created_at, updated_at, search_text
+	) values (
+		:id, :username, :realName, :userAvatar, :ranking, :countryName, :company, :school, :jobTitle,
+		:aboutMe, :githubUrl, :twitterUrl, :linkedinUrl, :websites,
+		sys_extract_utc(systimestamp), sys_extract_utc(systimestamp), :searchText
+	)`;
+const SAVE_SEARCH_TEXT = `update people set search_text = :searchText
+	where id = :id and (search_text is null or search_text <> :searchText)`;
+const MARK_MISSING = `update people set missing_at = sys_extract_utc(systimestamp) where id = :id`;
+
+const text = (limit) => ({
+	type: oracledb.STRING,
+	maxSize: Math.min(limit * BYTES_PER_LETTER, LONGEST_TEXT),
+});
+const ID = text(200);
+const SAVE_BINDS = {
+	id: ID,
+	ranking: { type: oracledb.NUMBER },
+	...Object.fromEntries(Object.entries(TEXT_LIMITS).map(([key, limit]) => [key, text(limit)])),
+};
+
+const pool = await oracledb.createPool({
+	user: process.env.ORACLE_USER,
+	password: process.env.ORACLE_PASSWORD,
+	connectString: process.env.ORACLE_CONNECT_STRING,
+	poolMin: 0,
+	poolMax: 1,
+});
+
+const withConnection = async (run) => {
+	const connection = await pool.getConnection();
+	try {
+		return await run(connection);
+	} finally {
+		await connection.close();
+	}
+};
+
+const toId = (username) => username.replace(/[^a-zA-Z0-9-_]/g, "_");
+
+const toRow = ({ websites, ranking, ...profile }) => {
+	const values = {
+		...profile,
+		websites: websites?.length ? JSON.stringify(websites) : null,
+		searchText: `${profile.username} ${profile.realName ?? ""}`,
+	};
+	const texts = Object.entries(TEXT_LIMITS).map(([key, limit]) => [
+		key,
+		values[key]?.replaceAll("\0", "").slice(0, limit) || null,
+	]);
+	return { id: toId(profile.username), ranking: ranking ?? null, ...Object.fromEntries(texts) };
+};
+
+export const savePeople = (profiles, missing) =>
+	withConnection(async (connection) => {
+		if (profiles.length > 0) {
+			const rows = profiles.map(toRow);
+			const { batchErrors = [] } = await connection.executeMany(SAVE, rows, {
+				bindDefs: SAVE_BINDS,
+				batchErrors: true,
+			});
+			batchErrors.forEach(({ offset, message }) =>
+				log("not saved:", rows[offset].username, message)
+			);
+			await connection.executeMany(
+				SAVE_SEARCH_TEXT,
+				rows.map(({ id, searchText }) => ({ id, searchText })),
+				{ bindDefs: { id: ID, searchText: SAVE_BINDS.searchText } }
+			);
+		}
+		if (missing.length > 0)
+			await connection.executeMany(
+				MARK_MISSING,
+				missing.map((username) => ({ id: toId(username) })),
+				{ bindDefs: { id: ID } }
+			);
+		await connection.commit();
+	});

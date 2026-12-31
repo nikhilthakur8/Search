@@ -31,7 +31,7 @@ export const askSlowly = async (parts) => {
 	return parts.map((_, index) => data[`p${index}`]);
 };
 
-const askInGroups = async (items) => {
+export const askInGroups = async (items) => {
 	const results = [];
 	for (const parts of group(items)) results.push(...(await askSlowly(parts.map(({ part }) => part))));
 	return results.filter(Boolean);

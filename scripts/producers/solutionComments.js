@@ -1,5 +1,5 @@
 import { getCheckpoint, saveCheckpoint } from "../lib/checkpoint.js";
-import { askSlowly, getCommenters } from "../lib/comments.js";
+import { askInGroups, askSlowly, getCommenters } from "../lib/comments.js";
 import { log } from "../lib/log.js";
 import { getQuestionsAfter } from "../lib/questions.js";
 import { pushSlowly } from "../lib/queue.js";
@@ -9,6 +9,7 @@ const PRODUCER = "solution-comments";
 const PAGE_SIZE = 1_000;
 const MOST_SOLUTIONS = 3_000;
 const ROUND_DAYS = 1;
+const NODE = "node { author { userName } topicId topic { topLevelCommentCount } }";
 
 const getSolutions = async (titleSlug, orderBy) => {
 	const solutions = [];
@@ -17,7 +18,7 @@ const getSolutions = async (titleSlug, orderBy) => {
 		const [page] = await askSlowly([
 			`ugcArticleSolutionArticles(
 				questionSlug: "${titleSlug}", orderBy: ${orderBy}, skip: ${solutions.length}, first: ${PAGE_SIZE}
-			) { totalNum edges { node { author { userName } topicId topic { topLevelCommentCount } } } }`,
+			) { totalNum edges { ${NODE} } }`,
 		]);
 		if (!page?.edges.length) break;
 		solutions.push(...page.edges.map(({ node }) => node));
@@ -26,11 +27,36 @@ const getSolutions = async (titleSlug, orderBy) => {
 	return solutions;
 };
 
+const toLanguagePages = (titleSlug, { slug, count }) => {
+	const size = Math.min(count, MOST_SOLUTIONS);
+	const orders = count > MOST_SOLUTIONS ? ["HOT", "MOST_RECENT"] : ["HOT"];
+	return orders.flatMap((orderBy) =>
+		Array.from({ length: Math.ceil(size / PAGE_SIZE) }, (_, index) => ({
+			size: Math.min(PAGE_SIZE, size - index * PAGE_SIZE),
+			part: `ugcArticleSolutionArticles(
+				questionSlug: "${titleSlug}", orderBy: ${orderBy}, tagSlugs: ["${slug}"],
+				skip: ${index * PAGE_SIZE}, first: ${PAGE_SIZE}
+			) { edges { ${NODE} } }`,
+		}))
+	);
+};
+
+const getSolutionsByLanguage = async (titleSlug) => {
+	const [tags] = await askSlowly([
+		`ugcArticleSolutionTags(questionSlug: "${titleSlug}") { languageTags { slug count } }`,
+	]);
+	const languages = tags?.languageTags ?? [];
+	const pages = await askInGroups(languages.flatMap((tag) => toLanguagePages(titleSlug, tag)));
+	return pages.flatMap(({ edges }) => edges.map(({ node }) => node));
+};
+
 const getAllSolutions = async (titleSlug) => {
 	const popular = await getSolutions(titleSlug, "HOT");
 	if (popular.length < MOST_SOLUTIONS) return popular;
 	const newest = await getSolutions(titleSlug, "MOST_RECENT");
-	return [...new Map([...popular, ...newest].map((node) => [node.topicId, node])).values()];
+	const byLanguage = await getSolutionsByLanguage(titleSlug);
+	const all = [...popular, ...newest, ...byLanguage];
+	return [...new Map(all.map((node) => [node.topicId, node])).values()];
 };
 
 const push = (usernames) =>

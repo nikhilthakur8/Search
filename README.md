@@ -32,9 +32,9 @@
 
 ## Tech Stack
 
-- **Frontend:** React.js, Tailwind CSS  
-- **Backend:** Node.js  
-- **Database:** MongoDB (stores indexed public profiles)  
+- **Frontend:** Next.js, React, Tailwind CSS  
+- **Backend:** Next.js API routes  
+- **Database:** Oracle Autonomous Database (stores public profiles)  
 - **Hosting:** Vercel  
 
 ---

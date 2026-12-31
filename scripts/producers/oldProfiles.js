@@ -4,11 +4,11 @@ import { getOldPeople } from "../lib/people.js";
 import { pushJobs, waitForSpace } from "../lib/queue.js";
 
 const PRODUCER = "old-profiles";
-const BATCH_SIZE = 50;
-const PAUSE = 7_000;
+const BATCH_SIZE = 100;
+const PAUSE = 2_500;
 const QUEUE_LIMIT = 500;
 const REST = 60 * 60_000;
-const LOG_EVERY = 20;
+const LOG_EVERY = 50;
 const START = "2000-01-01 00:00:00.000000";
 
 let last = (await getCheckpoint(PRODUCER)) ?? START;

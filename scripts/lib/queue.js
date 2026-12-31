@@ -6,7 +6,7 @@ const QUEUE = `${PREFIX}:queue`;
 const GROUP = "workers";
 const PAUSE_KEY = `${PREFIX}:leetcode-pause`;
 const MAX_WAITING = 20_000;
-const FULL_QUEUE_WAIT = 60_000;
+const FULL_QUEUE_WAIT = 5_000;
 const READ_WAIT = 5_000;
 const LOST_JOB_AFTER = 10 * 60_000;
 
@@ -26,7 +26,6 @@ export const pushJobs = async ({ producer, type, values }) => {
 
 export const waitForSpace = async (limit = MAX_WAITING) => {
 	while ((await redis.xlen(QUEUE)) >= limit) {
-		log("queue is full, waiting");
 		await sleep(FULL_QUEUE_WAIT);
 	}
 };

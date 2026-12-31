@@ -5,7 +5,7 @@ import { saveProfiles } from "./profiles.js";
 
 const HANDLERS = { username: saveProfiles };
 const BATCH_SIZE = 50;
-const PAUSE = 8_000;
+const PAUSE = 3_000;
 const PROBLEM_PAUSE = 30_000;
 const WORKER = `${hostname()}-${process.env.pm_id ?? process.pid}`;
 

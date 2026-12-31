@@ -27,10 +27,10 @@ while (true) {
 			const result = await runJobs(type, group);
 			if (!result) continue;
 			log(
-				`took ${group.length} | saved ${result.saved} | missing ${result.missing}`,
+				`took ${group.length} | saved ${result.saved} | missing ${result.missing} | skipped ${result.skipped}`,
 				`| waiting ${await countWaiting()}`
 			);
-			await sleep(PAUSE);
+			if (result.saved + result.missing > 0) await sleep(PAUSE);
 		}
 	} catch (error) {
 		log("problem:", error.message);

@@ -1,5 +1,5 @@
 import { askLeetCode } from "../lib/leetcode.js";
-import { savePeople } from "../lib/people.js";
+import { removeFresh, savePeople } from "../lib/people.js";
 
 const FIELDS = `{
 	username githubUrl twitterUrl linkedinUrl
@@ -26,7 +26,11 @@ const getProfiles = async (usernames) => {
 };
 
 export const saveProfiles = async (values) => {
-	const { profiles, missing } = await getProfiles([...new Set(values)]);
+	const unique = [...new Set(values)];
+	const usernames = await removeFresh(unique);
+	const skipped = unique.length - usernames.length;
+	if (usernames.length === 0) return { saved: 0, missing: 0, skipped };
+	const { profiles, missing } = await getProfiles(usernames);
 	await savePeople(profiles, missing);
-	return { saved: profiles.length, missing: missing.length };
+	return { saved: profiles.length, missing: missing.length, skipped };
 };

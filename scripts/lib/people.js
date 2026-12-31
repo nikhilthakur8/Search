@@ -1,6 +1,7 @@
 import oracledb from "oracledb";
 import { log } from "./log.js";
 
+const FRESH_DAYS = 7;
 const TEXT_LIMITS = {
 	username: 200, realName: 400, userAvatar: 1000, countryName: 200, company: 1000,
 	school: 1000, jobTitle: 1000, aboutMe: 16000, githubUrl: 2000, twitterUrl: 2000,
@@ -9,6 +10,10 @@ const TEXT_LIMITS = {
 const BYTES_PER_LETTER = 4;
 const LONGEST_TEXT = 32767;
 
+const FIND_FRESH = `select id from people
+	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))
+	and greatest(nvl(updated_at, date '2000-01-01'), nvl(missing_at, date '2000-01-01'))
+		> sys_extract_utc(systimestamp) - ${FRESH_DAYS}`;
 const SAVE = `merge into people p using (select :id id from dual) incoming on (p.id = incoming.id)
 	when matched then update set
 		username = :username, real_name = :realName, user_avatar = :userAvatar, ranking = :ranking,
@@ -70,6 +75,14 @@ const toRow = ({ websites, ranking, ...profile }) => {
 	]);
 	return { id: toId(profile.username), ranking: ranking ?? null, ...Object.fromEntries(texts) };
 };
+
+export const removeFresh = (usernames) =>
+	withConnection(async (connection) => {
+		const ids = JSON.stringify(usernames.map(toId));
+		const { rows } = await connection.execute(FIND_FRESH, { ids });
+		const fresh = new Set(rows.map(([id]) => id));
+		return usernames.filter((username) => !fresh.has(toId(username)));
+	});
 
 export const savePeople = (profiles, missing) =>
 	withConnection(async (connection) => {

@@ -24,8 +24,8 @@ export const pushJobs = async ({ producer, type, values }) => {
 	if (failed) throw failed[0];
 };
 
-export const waitForSpace = async () => {
-	while ((await redis.xlen(QUEUE)) >= MAX_WAITING) {
+export const waitForSpace = async (limit = MAX_WAITING) => {
+	while ((await redis.xlen(QUEUE)) >= limit) {
 		log("queue is full, waiting");
 		await sleep(FULL_QUEUE_WAIT);
 	}

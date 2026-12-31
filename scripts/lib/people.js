@@ -14,6 +14,13 @@ const FIND_FRESH = `select id from people
 	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))
 	and greatest(nvl(updated_at, date '2000-01-01'), nvl(missing_at, date '2000-01-01'))
 		> sys_extract_utc(systimestamp) - ${FRESH_DAYS}`;
+const TIME_FORMAT = "'YYYY-MM-DD HH24:MI:SS.FF6'";
+const FIND_OLD = `select /*+ index(people people_updated) */ username, to_char(updated_at, ${TIME_FORMAT}) from people
+	where updated_at > to_timestamp(:after, ${TIME_FORMAT})
+	and updated_at < sys_extract_utc(systimestamp) - ${FRESH_DAYS}
+	and missing_at is null
+	order by updated_at
+	fetch first :count rows with ties`;
 const SAVE = `merge into people p using (select :id id from dual) incoming on (p.id = incoming.id)
 	when matched then update set
 		username = :username, real_name = :realName, user_avatar = :userAvatar, ranking = :ranking,
@@ -82,6 +89,12 @@ export const removeFresh = (usernames) =>
 		const { rows } = await connection.execute(FIND_FRESH, { ids });
 		const fresh = new Set(rows.map(([id]) => id));
 		return usernames.filter((username) => !fresh.has(toId(username)));
+	});
+
+export const getOldPeople = (after, count) =>
+	withConnection(async (connection) => {
+		const { rows } = await connection.execute(FIND_OLD, { after, count }, { maxRows: 0 });
+		return rows.map(([username, updatedAt]) => ({ username, updatedAt }));
 	});
 
 export const savePeople = (profiles, missing) =>

@@ -12,6 +12,7 @@ const BUILT_KEY = "leetsearch:search:built";
 const DONE_KEY = "leetsearch:search:done";
 const TOKEN_FILE = `${homedir()}/leetcode-search-token.txt`;
 const PAGE_SIZE = 100;
+const MOST_RESULTS = 10_000;
 const PAUSE = 5_000;
 const TOKEN_WAIT = 60_000;
 const FIRST_WAIT = 60_000;
@@ -60,10 +61,13 @@ const getWord = async () => {
 	return { word: await redis.lindex(WORDS_KEY, 0), offset: 0 };
 };
 
-const savePosition = ({ word, offset }, page) =>
-	page.hasMore && page.users.length > 0
-		? redis.set(POSITION_KEY, JSON.stringify({ word, offset: offset + page.users.length }))
+const savePosition = ({ word, offset }, page) => {
+	const next = offset + page.users.length;
+	const hasNext = page.hasMore && page.users.length > 0 && next + PAGE_SIZE < MOST_RESULTS;
+	return hasNext
+		? redis.set(POSITION_KEY, JSON.stringify({ word, offset: next }))
 		: redis.multi().lpop(WORDS_KEY).sadd(DONE_KEY, word).del(POSITION_KEY).exec();
+};
 
 let wait = FIRST_WAIT;
 

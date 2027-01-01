@@ -7,7 +7,6 @@ import { getCheckpoint, saveCheckpoint } from "../lib/checkpoint.js";
 import { log } from "../lib/log.js";
 import { removeKnown } from "../lib/people.js";
 import { pushJobs, waitForSpace } from "../lib/queue.js";
-import { saveRoundStart, waitForNextRound } from "../lib/rounds.js";
 
 const PRODUCER = "codeforces";
 const LIST_URL = "https://codeforces.com/api/user.ratedList?activeOnly=false&includeRetired=true";
@@ -17,7 +16,7 @@ const LEETCODE_USERNAME = /^[\w-]+$/;
 const LONGEST_MATCH = 200;
 const BATCH = 500;
 const QUEUE_LIMIT = 2_000;
-const ROUND_DAYS = 30;
+const DONE = "done";
 
 const downloadList = async () => {
 	const response = await fetch(LIST_URL);
@@ -52,13 +51,11 @@ const pushBatch = async (usernames, last) => {
 	log("name", last, "| pushed", unknown.length);
 };
 
-while (true) {
-	const done = (await getCheckpoint(PRODUCER)) ?? 0;
-	if (done === 0) await waitForNextRound(PRODUCER, ROUND_DAYS);
-	if (!existsSync(LIST_FILE)) await downloadList();
-	if (done === 0) await saveRoundStart(PRODUCER);
-	log("starting after name", done);
+const done = (await getCheckpoint(PRODUCER)) ?? 0;
+log("starting after name", done);
 
+if (done !== DONE) {
+	if (!existsSync(LIST_FILE)) await downloadList();
 	let count = 0;
 	let batch = [];
 	for await (const username of createInterface({ input: createReadStream(LIST_FILE) })) {
@@ -70,7 +67,9 @@ while (true) {
 		batch = [];
 	}
 	if (batch.length > 0) await pushBatch(batch, count);
-	log("all names done");
+	await saveCheckpoint(PRODUCER, DONE);
 	await rm(LIST_FILE);
-	await saveCheckpoint(PRODUCER, 0);
 }
+
+log("all names done");
+process.exit(0);

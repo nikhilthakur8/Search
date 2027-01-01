@@ -2,19 +2,23 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { send } from "../lib/leetcode.js";
 import { log, sleep } from "../lib/log.js";
-import { removeKnown } from "../lib/people.js";
+import { getSearchWords, removeKnown } from "../lib/people.js";
 import { pushSlowly, redis } from "../lib/queue.js";
-import words from "../data/searchWords.json" with { type: "json" };
 
 const PRODUCER = "search";
 const POSITION_KEY = "leetsearch:checkpoint:search";
+const WORDS_KEY = "leetsearch:search:words";
+const BUILT_KEY = "leetsearch:search:built";
+const DONE_KEY = "leetsearch:search:done";
 const TOKEN_FILE = `${homedir()}/leetcode-search-token.txt`;
 const PAGE_SIZE = 100;
 const PAUSE = 5_000;
 const TOKEN_WAIT = 60_000;
 const FIRST_WAIT = 60_000;
 const LONGEST_WAIT = 60 * 60_000;
-const ROUND_REST = 7 * 24 * 60 * 60_000;
+const DAY = 24 * 60 * 60_000;
+const ROUND_REST = 7 * DAY;
+const ADD_BATCH = 1_000;
 const QUERY = `query ($word: String!, $limit: Int!, $offset: Int!) {
 	userSearchList(searchKeyword: $word, limit: $limit, offset: $offset) { hasMore users { username } }
 }`;
@@ -34,9 +38,34 @@ const getPage = async (word, offset, token) => {
 	return data.userSearchList;
 };
 
-let position = JSON.parse((await redis.get(POSITION_KEY)) ?? "null") ?? { word: 0, offset: 0 };
+const buildWords = async () => {
+	const words = await getSearchWords();
+	const done = new Set(await redis.smembers(DONE_KEY));
+	const left = words.filter((word) => !done.has(word));
+	const transaction = redis.multi().del(WORDS_KEY);
+	for (let start = 0; start < left.length; start += ADD_BATCH)
+		transaction.rpush(WORDS_KEY, ...left.slice(start, start + ADD_BATCH));
+	transaction.set(BUILT_KEY, Date.now());
+	await transaction.exec();
+	log("words from the database", words.length, "| left to search", left.length);
+};
+
+const getWord = async () => {
+	const position = JSON.parse((await redis.get(POSITION_KEY)) ?? "{}");
+	const word = await redis.lindex(WORDS_KEY, 0);
+	if (word && position.word === word) return position;
+	const isOld = Date.now() - Number(await redis.get(BUILT_KEY)) > DAY;
+	if (word && !isOld) return { word, offset: 0 };
+	await buildWords();
+	return { word: await redis.lindex(WORDS_KEY, 0), offset: 0 };
+};
+
+const savePosition = ({ word, offset }, page) =>
+	page.hasMore && page.users.length > 0
+		? redis.set(POSITION_KEY, JSON.stringify({ word, offset: offset + page.users.length }))
+		: redis.multi().lpop(WORDS_KEY).sadd(DONE_KEY, word).del(POSITION_KEY).exec();
+
 let wait = FIRST_WAIT;
-log("starting from word", position.word, "offset", position.offset);
 
 while (true) {
 	const token = await getToken();
@@ -46,10 +75,18 @@ while (true) {
 		continue;
 	}
 
-	const word = words[position.word];
+	const position = await getWord();
+	const { word, offset } = position;
+	if (!word) {
+		log("all words done, resting for 7 days");
+		await sleep(ROUND_REST);
+		await redis.del(DONE_KEY, BUILT_KEY);
+		continue;
+	}
+
 	let page;
 	try {
-		page = await getPage(word, position.offset, token);
+		page = await getPage(word, offset, token);
 		wait = FIRST_WAIT;
 	} catch (error) {
 		log("search error:", error.message, "| trying again in", wait / 1000, "s");
@@ -61,15 +98,10 @@ while (true) {
 	const found = [...new Set(page.users.map(({ username }) => username).filter(Boolean))];
 	const unknown = await removeKnown(found);
 	await pushSlowly({ producer: PRODUCER, type: "username", values: unknown });
-	log(`word ${position.word + 1} of ${words.length} | ${word} ${position.offset} | people ${unknown.length} | found ${found.length}`);
 
-	const isLastPage = !page.hasMore || page.users.length === 0;
-	position = isLastPage
-		? { word: position.word + 1, offset: 0 }
-		: { ...position, offset: position.offset + page.users.length };
-	const isEnd = position.word >= words.length;
-	if (isEnd) position = { word: 0, offset: 0 };
-	await redis.set(POSITION_KEY, JSON.stringify(position));
-	if (isEnd) log("all words done, resting for 7 days");
-	await sleep(isEnd ? ROUND_REST : PAUSE);
+	const done = await redis.scard(DONE_KEY);
+	const left = await redis.llen(WORDS_KEY);
+	log(`word ${done + 1} of ${done + left} | ${word} ${offset} | people ${unknown.length} | found ${found.length}`);
+	await savePosition(position, page);
+	await sleep(PAUSE);
 }

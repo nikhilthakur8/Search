@@ -32,6 +32,23 @@ const FIND_OLD = `select /*+ index(people people_updated) */ username, to_char(u
 	and missing_at is null
 	order by updated_at
 	fetch first :count rows with ties`;
+const FIND_COMMON_WORDS = `select word from (
+		select lower(regexp_substr(real_name, '^[A-Za-z]{3,15}')) word from people where real_name is not null
+		union all
+		select lower(regexp_substr(username, '^[A-Za-z]{3,15}')) from people
+	)
+	where word is not null
+	group by word
+	having count(*) >= 40
+	order by count(*) desc, word`;
+const FIND_COMMON_NAMES = `select name, count(*) from (
+		select lower(regexp_substr(real_name, '^[A-Za-z]{3,15} +[A-Za-z]{3,15} *$')) name
+		from people where real_name like '% %'
+	)
+	where name is not null
+	group by name
+	having count(*) >= 3
+	order by count(*) desc, name`;
 const SAVE = `merge into people p using (select :id id from dual) incoming on (p.id = incoming.id)
 	when matched then update set
 		username = :username, real_name = :realName, user_avatar = :userAvatar, ranking = :ranking,
@@ -153,4 +170,20 @@ export const savePeople = (profiles, missing) =>
 				{ bindDefs: { id: ID } }
 			);
 		await connection.commit();
+	});
+
+export const getSearchWords = () =>
+	withConnection(async (connection) => {
+		const common = await connection.execute(FIND_COMMON_WORDS, {}, { maxRows: 0 });
+		const names = await connection.execute(FIND_COMMON_NAMES, {}, { maxRows: 0 });
+		const fullNames = {};
+		const lastNames = {};
+		for (const [name, count] of names.rows) {
+			const [first, last] = name.trim().split(/ +/);
+			(fullNames[first] ??= []).push(first + last);
+			lastNames[last] = (lastNames[last] ?? 0) + count;
+		}
+		const withFullNames = common.rows.flatMap(([word]) => [word, ...(fullNames[word] ?? [])]);
+		const byCount = Object.entries(lastNames).sort(([, a], [, b]) => b - a).map(([last]) => last);
+		return [...new Set([...withFullNames, ...byCount, ...Object.values(fullNames).flat()])];
 	});

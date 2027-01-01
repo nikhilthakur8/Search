@@ -16,10 +16,14 @@ const FIND_FRESH = `select id from people
 		> sys_extract_utc(systimestamp) - ${FRESH_DAYS}`;
 const FIND_KNOWN = `select id from people
 	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))`;
-const FIND_TOP = `select username, ranking from people
-	where ranking > :after and ranking <= :last and missing_at is null
-	order by ranking
-	fetch first :count rows with ties`;
+const FIND_SAME_RANK = `select /*+ index(people people_ranking) */ username, ranking, id from people
+	where ranking = :ranking and id > :id
+	order by id
+	fetch first :count rows only`;
+const FIND_NEXT_RANKS = `select /*+ index(people people_ranking) */ username, ranking, id from people
+	where ranking > :ranking
+	order by ranking, id
+	fetch first :count rows only`;
 const KNOWN_BATCH = 200;
 const TIME_FORMAT = "'YYYY-MM-DD HH24:MI:SS.FF6'";
 const FIND_OLD = `select /*+ index(people people_updated) */ username, to_char(updated_at, ${TIME_FORMAT}) from people
@@ -109,10 +113,14 @@ export const removeKnown = (usernames) =>
 		return usernames.filter((username) => !known.has(toId(username)));
 	});
 
-export const getTopPeople = (after, last, count) =>
+export const getPeopleByRank = ({ ranking, id }, count) =>
 	withConnection(async (connection) => {
-		const { rows } = await connection.execute(FIND_TOP, { after, last, count }, { maxRows: 0 });
-		return rows.map(([username, ranking]) => ({ username, ranking }));
+		const { rows } = await connection.execute(FIND_SAME_RANK, { ranking, id, count });
+		if (rows.length < count) {
+			const next = await connection.execute(FIND_NEXT_RANKS, { ranking, count: count - rows.length });
+			rows.push(...next.rows);
+		}
+		return rows.map(([username, ranking, id]) => ({ username, ranking, id }));
 	});
 
 export const getOldPeople = (after, count) =>

@@ -1,14 +1,14 @@
 import { getCheckpoint, saveCheckpoint } from "../lib/checkpoint.js";
 import { askInGroups, askSlowly } from "../lib/comments.js";
 import { log } from "../lib/log.js";
-import { getTopPeople, removeKnown } from "../lib/people.js";
+import { getPeopleByRank, removeKnown } from "../lib/people.js";
 import { pushSlowly, redis } from "../lib/queue.js";
 import { saveRoundStart, waitForNextRound } from "../lib/rounds.js";
 
 const PRODUCER = "followers";
 const STACK = "leetsearch:followers:stack";
 const SEEN = "leetsearch:followers:seen";
-const LAST_RANK = 10_000;
+const START = { ranking: 0, id: "" };
 const PEOPLE_PER_REQUEST = 200;
 const PAGE_SIZE = 30;
 const ROUND_DAYS = 7;
@@ -46,15 +46,15 @@ const removeSeen = async (usernames) => {
 	return usernames.filter((_, index) => !seen[index]);
 };
 
-const checkPeople = async (usernames, fromStack) => {
+const checkPeople = async (branch, roots) => {
+	const usernames = [...branch, ...roots];
 	const found = await getConnections(usernames);
 	const unknown = await removeKnown(found);
-	await pushSlowly({ producer: PRODUCER, type: "username", values: found });
+	await pushSlowly({ producer: PRODUCER, type: "username", values: unknown });
 
-	const next = (await removeSeen(found)).filter((username) => !usernames.includes(username));
-	const transaction = redis.multi().sadd(SEEN, ...usernames, ...next);
-	if (fromStack) transaction.ltrim(STACK, usernames.length, -1);
-	if (next.length > 0) transaction.lpush(STACK, ...next);
+	const next = (await removeSeen(unknown)).filter((username) => !usernames.includes(username));
+	const transaction = redis.multi().ltrim(STACK, branch.length, -1);
+	if (next.length > 0) transaction.sadd(SEEN, ...next).lpush(STACK, ...next);
 	transaction.llen(STACK);
 	const results = await transaction.exec();
 	const failed = results.find(([error]) => error);
@@ -62,29 +62,29 @@ const checkPeople = async (usernames, fromStack) => {
 	return `checked ${usernames.length} | people ${found.length} | new ${unknown.length} | left ${results.at(-1)[1]}`;
 };
 
-let last = (await getCheckpoint(PRODUCER)) ?? 0;
-log("starting after rank", last);
+let last = (await getCheckpoint(PRODUCER)) ?? START;
+log("starting after rank", last.ranking);
 
 while (true) {
 	const branch = await redis.lrange(STACK, 0, PEOPLE_PER_REQUEST - 1);
-	if (branch.length > 0) {
-		log("branch |", await checkPeople(branch, true));
-		continue;
-	}
+	const isNewRound = last.ranking === 0;
+	if (isNewRound && branch.length === 0) await waitForNextRound(PRODUCER, ROUND_DAYS);
 
-	if (last === 0) await waitForNextRound(PRODUCER, ROUND_DAYS);
-	const top = await getTopPeople(last, LAST_RANK, PEOPLE_PER_REQUEST);
-	if (top.length === 0) {
+	const room = PEOPLE_PER_REQUEST - branch.length;
+	const people = room > 0 ? await getPeopleByRank(last, room) : [];
+	if (branch.length + people.length === 0) {
 		log("all ranks done");
-		last = 0;
+		last = START;
 		await redis.del(SEEN);
 		await saveCheckpoint(PRODUCER, last);
 		continue;
 	}
-	const roots = await removeSeen(top.map(({ username }) => username));
-	const isNewRound = last === 0;
-	last = top.at(-1).ranking;
-	if (roots.length > 0) log(`rank ${last} |`, await checkPeople(roots, false));
+
+	const roots = await removeSeen(people.map(({ username }) => username));
+	const { ranking, id } = people.at(-1) ?? last;
+	if (branch.length + roots.length > 0) log(`rank ${ranking} |`, await checkPeople(branch, roots));
+	if (people.length === 0) continue;
+	last = { ranking, id };
 	await saveCheckpoint(PRODUCER, last);
 	if (isNewRound) await saveRoundStart(PRODUCER);
 }

@@ -10,6 +10,7 @@ module.exports = {
 		{ ...common, name: "producer-submissions", script: "producers/submissions.js" },
 		{ ...common, name: "producer-followers", script: "producers/followers.js" },
 		{ ...common, name: "producer-codeforces", script: "producers/codeforces.js" },
+		{ ...common, name: "producer-search", script: "producers/search.js" },
 		{ ...common, name: "worker", script: "workers/worker.js", exec_mode: "fork", instances: 5 },
 	],
 };

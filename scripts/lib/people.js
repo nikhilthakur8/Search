@@ -176,14 +176,12 @@ export const getSearchWords = () =>
 	withConnection(async (connection) => {
 		const common = await connection.execute(FIND_COMMON_WORDS, {}, { maxRows: 0 });
 		const names = await connection.execute(FIND_COMMON_NAMES, {}, { maxRows: 0 });
-		const fullNames = {};
 		const lastNames = {};
-		for (const [name, count] of names.rows) {
+		const fullNames = names.rows.map(([name, count]) => {
 			const [first, last] = name.trim().split(/ +/);
-			(fullNames[first] ??= []).push(first + last);
 			lastNames[last] = (lastNames[last] ?? 0) + count;
-		}
-		const withFullNames = common.rows.flatMap(([word]) => [word, ...(fullNames[word] ?? [])]);
+			return first + last;
+		});
 		const byCount = Object.entries(lastNames).sort(([, a], [, b]) => b - a).map(([last]) => last);
-		return [...new Set([...withFullNames, ...byCount, ...Object.values(fullNames).flat()])];
+		return [...new Set([...common.rows.map(([word]) => word), ...byCount, ...fullNames])];
 	});

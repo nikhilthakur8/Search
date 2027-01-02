@@ -66,6 +66,7 @@ const SAVE = `merge into people p using (select :id id from dual) incoming on (p
 	)`;
 const SAVE_SEARCH_TEXT = `update people set search_text = :searchText
 	where id = :id and (search_text is null or search_text <> :searchText)`;
+const DELETE_PERSON = `delete from people where id = :id`;
 const MARK_MISSING = `update people set missing_at = sys_extract_utc(systimestamp), ranking = null where id = :id`;
 
 const text = (limit) => ({
@@ -146,7 +147,7 @@ export const getOldPeople = (after, count) =>
 		return rows.map(([username, updatedAt]) => ({ username, updatedAt }));
 	});
 
-export const savePeople = (profiles, missing) =>
+export const savePeople = (profiles, missing, oldSpellings) =>
 	withConnection(async (connection) => {
 		if (profiles.length > 0) {
 			const rows = profiles.map(toRow);
@@ -162,6 +163,10 @@ export const savePeople = (profiles, missing) =>
 				rows.map(({ id, searchText }) => ({ id, searchText })),
 				{ bindDefs: { id: ID, searchText: SAVE_BINDS.searchText } }
 			);
+			const saved = new Set(rows.map(({ id }) => id));
+			const oldIds = oldSpellings.map(toId).filter((id) => !saved.has(id));
+			if (oldIds.length > 0 && batchErrors.length === 0)
+				await connection.executeMany(DELETE_PERSON, oldIds.map((id) => ({ id })), { bindDefs: { id: ID } });
 		}
 		if (missing.length > 0)
 			await connection.executeMany(

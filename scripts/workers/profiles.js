@@ -16,11 +16,14 @@ const getProfiles = async (usernames) => {
 	const missingKeys = errors
 		.filter(({ message }) => message?.includes("does not exist"))
 		.map(({ path }) => path?.[0]);
+	const users = usernames.map((_, index) => data[`u${index}`]);
 	return {
-		profiles: usernames
-			.map((_, index) => data[`u${index}`])
+		profiles: users
 			.filter((user) => user?.profile)
 			.map(({ profile, ...user }) => ({ ...user, ...profile })),
+		oldSpellings: usernames.filter(
+			(username, index) => users[index]?.profile && users[index].username !== username
+		),
 		missing: usernames.filter((_, index) => missingKeys.includes(`u${index}`)),
 	};
 };
@@ -30,7 +33,7 @@ export const saveProfiles = async (values) => {
 	const usernames = await removeFresh(unique);
 	const skipped = unique.length - usernames.length;
 	if (usernames.length === 0) return { saved: 0, missing: 0, skipped };
-	const { profiles, missing } = await getProfiles(usernames);
-	await savePeople(profiles, missing);
+	const { profiles, missing, oldSpellings } = await getProfiles(usernames);
+	await savePeople(profiles, missing, oldSpellings);
 	return { saved: profiles.length, missing: missing.length, skipped };
 };

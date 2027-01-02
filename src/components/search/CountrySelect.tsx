@@ -61,7 +61,7 @@ export const CountrySelect = ({ selected = ALL.slug }: { selected?: string }) =>
 					<ChevronsUpDown className="opacity-50" />
 				</Button>
 			</PopoverTrigger>
-			<PopoverContent align="start" className="w-(--radix-popover-trigger-width) p-0">
+			<PopoverContent align="start" className="w-(--radix-popover-trigger-width) overflow-hidden rounded-2xl p-0">
 				<Command defaultValue={current.name} filter={matches}>
 					<CommandInput
 						value={search}
@@ -69,7 +69,7 @@ export const CountrySelect = ({ selected = ALL.slug }: { selected?: string }) =>
 						placeholder="Search country"
 						className="text-base"
 					/>
-					<CommandList>
+					<CommandList className="[scrollbar-width:thin] [scrollbar-color:#404040_transparent]">
 						<CommandEmpty className="flex flex-col items-center px-4 py-8 text-center">
 							<p className="text-base font-medium">No country found</p>
 							<p className="mt-1 w-full break-words text-sm text-muted-foreground">
@@ -84,13 +84,13 @@ export const CountrySelect = ({ selected = ALL.slug }: { selected?: string }) =>
 								Clear search
 							</Button>
 						</CommandEmpty>
-						<CommandGroup>
+						<CommandGroup className="px-2 pb-2">
 							{OPTIONS.map(({ name, slug }) => (
 								<CommandItem
 									key={name}
 									value={name}
 									onSelect={() => choose(slug)}
-									className="py-2 text-base"
+									className="cursor-pointer rounded-lg px-3 py-2 text-base"
 								>
 									{name}
 									<Check

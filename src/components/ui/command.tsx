@@ -67,7 +67,7 @@ function CommandInput({
   return (
     <div
       data-slot="command-input-wrapper"
-      className="flex h-11 items-center gap-2 border-b px-3"
+      className="m-2 flex h-10 items-center gap-2 rounded-full border border-input bg-input/30 px-3 transition-colors focus-within:border-yellow-500/50"
     >
       <SearchIcon className="size-4 shrink-0 opacity-50" />
       <CommandPrimitive.Input

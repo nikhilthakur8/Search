@@ -1,4 +1,5 @@
 import { runQuery } from "./oracle";
+import { FILTERS, parseSearch, type Filters } from "./parseSearch";
 import type { Profile, User } from "./users";
 
 export type StoredProfile = Profile & { id: string; updatedAt?: string };
@@ -22,31 +23,41 @@ const getExactQuery = (words: string[]) => {
 };
 
 const highlight = (text: string | undefined, words: string[]) =>
-	text?.replace(new RegExp(words.join("|"), "giu"), "<mark>$&</mark>");
+	words.length > 0
+		? text?.replace(new RegExp([words.join(""), ...words].join("|"), "giu"), "<mark>$&</mark>")
+		: text;
 
 type Search = { text: string; offset: number; limit: number };
 
-const findPeople = (query: string, { text, offset, limit }: Search) =>
-	runQuery<User & { total: number }>(
+const findPeople = (query: string, filters: Filters, { text, offset, limit }: Search) => {
+	const conditions = (Object.keys(filters) as (keyof Filters)[]).map((key) => FILTERS[key]);
+	// Search the names only when a name is typed
+	if (query) conditions.push("contains(p.search_text, :query) > 0");
+
+	return runQuery<User & { total: number }>(
 		`select ${LIST_COLUMNS}, count(*) over () "total"
 		from people p
-		where contains(p.search_text, :query) > 0
+		where ${conditions.join(" and ")}
 		order by
 			case when lower(p.username) = lower(:text) then 0
 				when lower(p.real_name) = lower(:text) then 1
 				else 2 end,
 			nullif(p.ranking, 0) nulls last, p.id
 		offset :offset rows fetch next :limit rows only`,
-		{ query, text, offset, limit }
+		{ text, offset, limit, ...filters, ...(query && { query }) }
 	);
+};
 
 export const searchPeople = async (search: Search) => {
-	const words = getWords(search.text);
-	if (words.length === 0) return { users: [], total: 0 };
+	const { name, filters } = parseSearch(search.text);
+	const words = getWords(name);
+	const hasFilters = Object.keys(filters).length > 0;
+	if (words.length === 0 && !hasFilters) return { users: [], total: 0 };
 
-	let people = await findPeople(getExactQuery(words), search);
-	if (people.length === 0)
-		people = await findPeople(words.map(soundsLike).join(" and "), search);
+	let people = await findPeople(getExactQuery(words), filters, search);
+	// Nobody matches, so try similar spellings of the name
+	if (people.length === 0 && words.length > 0)
+		people = await findPeople(words.map(soundsLike).join(" and "), filters, search);
 
 	const total = people[0]?.total ?? 0;
 	const users = people.map((user) => ({
@@ -55,7 +66,7 @@ export const searchPeople = async (search: Search) => {
 			.filter((path) => user[path])
 			.map((path) => ({
 				path,
-				texts: [{ value: highlight(user[path], [words.join(""), ...words])! }],
+				texts: [{ value: highlight(user[path], words)! }],
 			})),
 	}));
 	return { users, total };

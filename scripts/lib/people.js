@@ -10,12 +10,12 @@ const TEXT_LIMITS = {
 const BYTES_PER_LETTER = 4;
 const LONGEST_TEXT = 32767;
 
-const FIND_FRESH = `select id from people
-	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))
+const FIND_FRESH = `select lower(id) from people
+	where lower(id) in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))
 	and greatest(nvl(updated_at, date '2000-01-01'), nvl(missing_at, date '2000-01-01'))
 		> sys_extract_utc(systimestamp) - :days`;
-const FIND_KNOWN = `select id from people
-	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))`;
+const FIND_KNOWN = `select lower(id) from people
+	where lower(id) in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))`;
 const FIND_SAME_RANK = `select /*+ index(people people_ranking) */ username, ranking, id from people
 	where ranking = :ranking and id > :id
 	order by id
@@ -49,7 +49,8 @@ const FIND_COMMON_NAMES = `select name, count(*) from (
 	group by name
 	having count(*) >= 3
 	order by count(*) desc, name`;
-const SAVE = `merge into people p using (select :id id from dual) incoming on (p.id = incoming.id)
+const SAVE = `merge into people p using (select :id id from dual) incoming
+	on (lower(p.id) = lower(incoming.id))
 	when matched then update set
 		username = :username, real_name = :realName, user_avatar = :userAvatar, ranking = :ranking,
 		country_name = :countryName, company = :company, school = :school, job_title = :jobTitle,
@@ -64,10 +65,11 @@ const SAVE = `merge into people p using (select :id id from dual) incoming on (p
 		:aboutMe, :githubUrl, :twitterUrl, :linkedinUrl, :websites,
 		sys_extract_utc(systimestamp), sys_extract_utc(systimestamp), :searchText
 	)`;
-const SAVE_SEARCH_TEXT = `update people set search_text = :searchText
-	where id = :id and (search_text is null or search_text <> :searchText)`;
-const DELETE_PERSON = `delete from people where id = :id`;
-const MARK_MISSING = `update people set missing_at = sys_extract_utc(systimestamp), ranking = null where id = :id`;
+const SAVE_SEARCH_TEXT = `update people set id = :id, search_text = :searchText
+	where lower(id) = lower(:id) and (id <> :id or search_text is null or search_text <> :searchText)`;
+const DELETE_PERSON = `delete from people where lower(id) = lower(:id)`;
+const MARK_MISSING = `update people set missing_at = sys_extract_utc(systimestamp), ranking = null
+	where lower(id) = lower(:id)`;
 
 const text = (limit) => ({
 	type: oracledb.STRING,
@@ -97,7 +99,7 @@ const withConnection = async (run) => {
 	}
 };
 
-const toId = (username) => username.replace(/[^a-zA-Z0-9-_]/g, "_");
+const toKey = (username) => username.toLowerCase();
 
 const toRow = ({ websites, ranking, ...profile }) => {
 	const values = {
@@ -109,26 +111,27 @@ const toRow = ({ websites, ranking, ...profile }) => {
 		key,
 		values[key]?.replaceAll("\0", "").slice(0, limit) || null,
 	]);
-	return { id: toId(profile.username), ranking: ranking ?? null, ...Object.fromEntries(texts) };
+	const row = Object.fromEntries(texts);
+	return { id: row.username, ranking: ranking ?? null, ...row };
 };
 
 export const removeFresh = (usernames, days = FRESH_DAYS) =>
 	withConnection(async (connection) => {
-		const ids = JSON.stringify(usernames.map(toId));
+		const ids = JSON.stringify(usernames.map(toKey));
 		const { rows } = await connection.execute(FIND_FRESH, { ids, days });
 		const fresh = new Set(rows.map(([id]) => id));
-		return usernames.filter((username) => !fresh.has(toId(username)));
+		return usernames.filter((username) => !fresh.has(toKey(username)));
 	});
 
 export const removeKnown = (usernames) =>
 	withConnection(async (connection) => {
 		const known = new Set();
 		for (let start = 0; start < usernames.length; start += KNOWN_BATCH) {
-			const ids = JSON.stringify(usernames.slice(start, start + KNOWN_BATCH).map(toId));
+			const ids = JSON.stringify(usernames.slice(start, start + KNOWN_BATCH).map(toKey));
 			const { rows } = await connection.execute(FIND_KNOWN, { ids }, { maxRows: 0 });
 			rows.forEach(([id]) => known.add(id));
 		}
-		return usernames.filter((username) => !known.has(toId(username)));
+		return usernames.filter((username) => !known.has(toKey(username)));
 	});
 
 export const getPeopleByRank = ({ ranking, id }, count) =>
@@ -163,15 +166,15 @@ export const savePeople = (profiles, missing, oldSpellings) =>
 				rows.map(({ id, searchText }) => ({ id, searchText })),
 				{ bindDefs: { id: ID, searchText: SAVE_BINDS.searchText } }
 			);
-			const saved = new Set(rows.map(({ id }) => id));
-			const oldIds = oldSpellings.map(toId).filter((id) => !saved.has(id));
+			const saved = new Set(rows.map(({ id }) => toKey(id)));
+			const oldIds = oldSpellings.filter((username) => !saved.has(toKey(username)));
 			if (oldIds.length > 0 && batchErrors.length === 0)
 				await connection.executeMany(DELETE_PERSON, oldIds.map((id) => ({ id })), { bindDefs: { id: ID } });
 		}
 		if (missing.length > 0)
 			await connection.executeMany(
 				MARK_MISSING,
-				missing.map((username) => ({ id: toId(username) })),
+				missing.map((id) => ({ id })),
 				{ bindDefs: { id: ID } }
 			);
 		await connection.commit();

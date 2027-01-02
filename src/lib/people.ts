@@ -65,12 +65,12 @@ export const getRankedPeople = (offset: number, limit: number, country?: string)
 	runQuery<User>(
 		`select ${LIST_COLUMNS}
 		from (
-			select id from people
+			select rowid row_id from people
 			where ${IS_RANKED} ${country ? "and country_name = :country" : ""}
 			order by ranking, id
 			offset :offset rows fetch next :limit rows only
 		) page
-		join people p on p.id = page.id
+		join people p on p.rowid = page.row_id
 		order by p.ranking, p.id`,
 		{ offset, limit, ...(country && { country }) }
 	);
@@ -107,7 +107,7 @@ export const getPerson = async (id: string) => {
 			p.about_me "aboutMe", p.github_url "githubUrl", p.twitter_url "twitterUrl",
 			p.linkedin_url "linkedinUrl", p.websites "websitesJson",
 			to_char(p.updated_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') "updatedAt"
-		from people p where p.id = :id`,
+		from people p where lower(p.id) = lower(:id)`,
 		{ id }
 	);
 	if (!person) return null;
@@ -117,7 +117,8 @@ export const getPerson = async (id: string) => {
 
 export const savePerson = async (id: string, profile: Profile) => {
 	await runQuery(
-		`merge into people p using (select :id id from dual) incoming on (p.id = incoming.id)
+		`merge into people p using (select :id id from dual) incoming
+		on (lower(p.id) = lower(incoming.id))
 		when matched then update set
 			username = :username, real_name = :realName, user_avatar = :userAvatar,
 			ranking = :ranking, country_name = :countryName, company = :company, school = :school,

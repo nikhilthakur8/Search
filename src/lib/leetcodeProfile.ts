@@ -42,12 +42,10 @@ export async function fetchLeetcodeProfile(username: string) {
 	} as Profile;
 }
 
-const toId = (username: string) => username.replace(/[^a-zA-Z0-9-_]/g, "_");
-
-export const getIndexedUser = (username: string) => getPerson(toId(username));
+export const getIndexedUser = (username: string) => getPerson(username);
 
 export const upsertIndexedUser = (profile: Profile) =>
-	savePerson(toId(profile.username), profile);
+	savePerson(profile.username, profile);
 
 export const isStale = (updatedAt?: string) =>
 	!updatedAt ||

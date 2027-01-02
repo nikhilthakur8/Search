@@ -13,7 +13,7 @@ const LONGEST_TEXT = 32767;
 const FIND_FRESH = `select id from people
 	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))
 	and greatest(nvl(updated_at, date '2000-01-01'), nvl(missing_at, date '2000-01-01'))
-		> sys_extract_utc(systimestamp) - ${FRESH_DAYS}`;
+		> sys_extract_utc(systimestamp) - :days`;
 const FIND_KNOWN = `select id from people
 	where id in (select column_value from json_table(:ids, '$[*]' columns (column_value varchar2(800) path '$')))`;
 const FIND_SAME_RANK = `select /*+ index(people people_ranking) */ username, ranking, id from people
@@ -112,10 +112,10 @@ const toRow = ({ websites, ranking, ...profile }) => {
 	return { id: toId(profile.username), ranking: ranking ?? null, ...Object.fromEntries(texts) };
 };
 
-export const removeFresh = (usernames) =>
+export const removeFresh = (usernames, days = FRESH_DAYS) =>
 	withConnection(async (connection) => {
 		const ids = JSON.stringify(usernames.map(toId));
-		const { rows } = await connection.execute(FIND_FRESH, { ids });
+		const { rows } = await connection.execute(FIND_FRESH, { ids, days });
 		const fresh = new Set(rows.map(([id]) => id));
 		return usernames.filter((username) => !fresh.has(toId(username)));
 	});

@@ -1,9 +1,9 @@
 import { hostname } from "node:os";
 import { log, sleep } from "../lib/log.js";
 import { countWaiting, createGroup, finishJobs, takeJobs } from "../lib/queue.js";
-import { saveProfiles } from "./profiles.js";
+import { saveProfiles, saveTopProfiles } from "./profiles.js";
 
-const HANDLERS = { username: saveProfiles };
+const HANDLERS = { username: saveProfiles, "top-username": saveTopProfiles };
 const BATCH_SIZE = 50;
 const PAUSE = 3_000;
 const PROBLEM_PAUSE = 30_000;

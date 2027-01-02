@@ -28,9 +28,8 @@ export const Hero = ({ total, examples }: HeroProps) => {
 			<BackgroundRippleEffect />
 			<div className="pointer-events-none relative z-10 w-full max-w-3xl text-center [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_form]:pointer-events-auto">
 				<h1 className="text-4xl font-bold tracking-tight text-balance md:text-6xl">
-					Find{" "}
-					<span className="block md:inline">anyone</span>{" "}
-					<span className="block md:inline">on LeetCode</span>
+					Find anyone{" "}
+					<span className="block text-5xl md:inline md:text-6xl">on LeetCode</span>
 				</h1>
 				<p className="mb-10 mt-5 text-base text-balance text-neutral-400 md:text-lg">
 					Search {people} by username or real name.
